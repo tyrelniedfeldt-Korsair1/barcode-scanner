@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Barcode scanner</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #12081f; color: #f7f4ff;
+    font: 500 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+  .shade { position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse 72% 24% at 50% 45%, transparent 98%, rgba(18, 8, 31, .62) 100%); }
+  .frame { position: fixed; left: 50%; top: 45%; width: 80vw; max-width: 420px; height: 34vw; max-height: 180px;
+    transform: translate(-50%, -50%); border: 3px solid #e8c766; border-radius: 18px;
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, .35), 0 0 30px rgba(232, 199, 102, .45); }
+  .laser { position: absolute; left: 8%; right: 8%; top: 50%; height: 3px; border-radius: 2px;
+    background: #ff5a6e; box-shadow: 0 0 12px #ff5a6e; animation: sweep 1.6s ease-in-out infinite alternate; }
+  @keyframes sweep { from { transform: translateY(-60px); } to { transform: translateY(60px); } }
+  .frame.got { border-color: #6ee7a8; box-shadow: 0 0 40px rgba(110, 231, 168, .7); }
+  .frame.got .laser { display: none; }
+  .top { position: fixed; top: 0; left: 0; right: 0; padding: calc(18px + env(safe-area-inset-top)) 20px 16px;
+    text-align: center; background: linear-gradient(#2a1150ee, #2a115000); }
+  .top h1 { margin: 0; font: 700 22px/1.2 Georgia, serif; color: #fff; }
+  .top p { margin: 6px 0 0; color: #e9e1ff; font-weight: 600; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); background: linear-gradient(#2a115000, #2a1150f2); }
+  button, .btn { flex: 1; min-height: 56px; border: 0; border-radius: 16px; font: 800 18px/1 inherit;
+    font-family: inherit; display: flex; align-items: center; justify-content: center; text-decoration: none;
+    -webkit-tap-highlight-color: transparent; transition: transform .08s; }
+  button:active, .btn:active { transform: scale(.96); }
+  .gold { background: linear-gradient(#f0d488, #d4a840); color: #2a1150; }
+  .ghost { background: rgba(255, 255, 255, .14); color: #fff; border: 2px solid rgba(255, 255, 255, .5); }
+  .msg { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 16px;
+    padding: 28px; background: #1d0d36; text-align: left; }
+  .msg h2 { margin: 0; font: 700 24px/1.25 Georgia, serif; color: #f0d488; }
+  .msg ol { margin: 0; padding-left: 22px; }
+  .msg li { margin: 6px 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted></video>
+<div class="shade"></div>
+<div class="frame" id="frame"><div class="laser"></div></div>
+<div class="top"><h1>Scan a barcode</h1><p id="status">Starting the camera…</p></div>
+<div class="bar">
+  <button type="button" class="ghost" id="light" hidden>Light</button>
+  <a class="btn ghost" id="back" href="#">Cancel</a>
+</div>
+<div class="msg" id="msg" hidden></div>
+
+<script>
+(function () {
+  'use strict';
+  // The app passes its own address in ?return=. Only a Google Apps Script
+  // web app address is accepted, so this page can't send anyone elsewhere.
+  var params = new URLSearchParams(location.search);
+  var ret = params.get('return') || '';
+  var okReturn = /^https:\/\/script\.google\.com\/(a\/macros\/[a-z0-9.-]+|macros)\/s\/[A-Za-z0-9_-]+\/(exec|dev)$/.test(ret);
+
+  var statusEl = document.getElementById('status');
+  var msg = document.getElementById('msg');
+  var back = document.getElementById('back');
+  var lightBtn = document.getElementById('light');
+  var video = document.getElementById('cam');
+  var stream = null;
+
+  back.href = okReturn ? ret : '#';
+
+  function showMessage(title, html) {
+    msg.innerHTML = '<h2>' + title + '</h2>' + html +
+      (okReturn ? '<a class="btn gold" href="' + ret + '">Back to the app</a>' : '');
+    msg.hidden = false;
+  }
+
+  function goBack(code, format) {
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    location.replace(ret + '?scan=' + encodeURIComponent(code) + '&fmt=' + encodeURIComponent(format || ''));
+  }
+
+  if (!okReturn) {
+    showMessage('Open this from the app', '<p>This scanner works from the Family Meals app. ' +
+      'Open the app and tap <b>Scan a barcode</b>.</p>');
+    return;
+  }
+  if (!('BarcodeDetector' in window)) {
+    showMessage('This browser can\'t read barcodes', '<p>Use Chrome on an Android phone, or go back and ' +
+      'type the numbers under the barcode instead.</p>');
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showMessage('No camera available', '<p>Go back and type the numbers under the barcode instead.</p>');
+    return;
+  }
+
+  var wanted = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'];
+  BarcodeDetector.getSupportedFormats().then(function (formats) {
+    var use = wanted.filter(function (f) { return formats.indexOf(f) >= 0; });
+    if (!use.length) throw { name: 'NoFormats' };
+    var detector = new BarcodeDetector({ formats: use });
+    return navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+    }).then(function (s) {
+      stream = s;
+      video.srcObject = s;
+      return video.play().then(function () { return detector; });
+    });
+  }).then(function (detector) {
+    statusEl.textContent = 'Hold the barcode inside the gold box.';
+    var track = stream.getVideoTracks()[0];
+    var caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.torch) {
+      var on = false;
+      lightBtn.hidden = false;
+      lightBtn.onclick = function () {
+        on = !on;
+        track.applyConstraints({ advanced: [{ torch: on }] }).catch(function () {});
+        lightBtn.textContent = on ? 'Light off' : 'Light';
+      };
+    }
+    // The same number read twice in a row counts, to avoid a misread.
+    var last = '', busy = false, done = false;
+    function tick() {
+      if (done) return;
+      if (!busy && video.readyState >= 2) {
+        busy = true;
+        detector.detect(video).then(function (codes) {
+          busy = false;
+          var c = codes.find(function (x) { return /^\d{6,14}$/.test(String(x.rawValue).replace(/\D/g, '')); });
+          if (!c) return;
+          var code = String(c.rawValue).replace(/\D/g, '');
+          if (code === last) {
+            done = true;
+            document.getElementById('frame').classList.add('got');
+            statusEl.textContent = 'Got it: ' + code;
+            if (navigator.vibrate) navigator.vibrate(80);
+            setTimeout(function () { goBack(code, c.format); }, 250);
+          }
+          last = code;
+        }, function () { busy = false; });
+      }
+      setTimeout(tick, 120);
+    }
+    tick();
+  }).catch(function (e) {
+    var name = e && e.name;
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      showMessage('Camera is blocked', '<p>Chrome needs permission to use the camera here.</p><ol>' +
+        '<li>Tap the icon to the left of the address at the top of Chrome.</li>' +
+        '<li>Tap <b>Permissions</b>, then turn <b>Camera</b> on.</li>' +
+        '<li>Reload this page.</li></ol>');
+    } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+      showMessage('No camera found', '<p>Go back and type the numbers under the barcode instead.</p>');
+    } else if (name === 'NoFormats') {
+      showMessage('This phone can\'t read store barcodes', '<p>Go back and type the numbers under the barcode instead.</p>');
+    } else {
+      showMessage('The camera didn\'t start', '<p>Close other apps that might be using the camera, then try again.</p>');
+    }
+  });
+})();
+</script>
+</body>
+</html>
