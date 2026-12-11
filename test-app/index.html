@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#4a1a78">
+<title>Family Meals TEST</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/icon-180.png">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, #6c26a0, #2a0f48); color: #fff;
+    font-family: system-ui, sans-serif; text-align: center; padding: 24px; }
+  .box { max-width: 420px; }
+  img { width: 120px; height: 120px; border-radius: 28px; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+  h1 { font-size: 26px; margin: 18px 0 8px; }
+  p { font-size: 17px; line-height: 1.5; color: #eadff5; }
+  .btn { display: block; width: 100%; margin: 14px 0; padding: 16px; border: 0; border-radius: 14px;
+    font-size: 19px; font-weight: 700; text-decoration: none; cursor: pointer; }
+  .gold { background: linear-gradient(180deg, #f3d27a, #c99a3b); color: #2a0f48; }
+  .plain { background: rgba(255,255,255,.14); color: #fff; }
+  .hide { display: none; }
+  ol { text-align: left; font-size: 17px; line-height: 1.6; color: #eadff5; }
+</style>
+</head>
+<body>
+<div class="box">
+  <img src="../icons/icon-192.png" alt="">
+  <h1>Family Meals TEST</h1>
+  <div id="opening" class="hide"><p>Opening…</p></div>
+  <div id="setup" class="hide">
+    <p>Install this on your home screen. It opens the app with no Chrome logo on the icon.</p>
+    <button id="install" class="btn gold hide" type="button">Install the app</button>
+    <div id="manual">
+      <ol>
+        <li>Tap Chrome's <b>⋮</b> menu at the top right.</li>
+        <li>Tap <b>Add to Home screen</b>, then <b>Install</b>.</li>
+      </ol>
+    </div>
+    <a id="open" class="btn plain" href="#">Open the app without installing</a>
+  </div>
+</div>
+<script>
+  // The one setting: which app link this launcher opens.
+  var APP_URL = 'https://script.google.com/macros/s/AKfycbxPPQnu_AhrMdyucWjpK115v7nc-VzPA9nh3y5GsfOTsMKpBe3ElKWYUgBS34v-pwehwg/exec';
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+  var installed = window.matchMedia('(display-mode: standalone)').matches ||
+                  window.matchMedia('(display-mode: fullscreen)').matches ||
+                  window.matchMedia('(display-mode: minimal-ui)').matches;
+  if (installed) {
+    document.getElementById('opening').className = '';
+    location.replace(APP_URL);
+  } else {
+    document.getElementById('setup').className = '';
+    document.getElementById('open').href = APP_URL;
+    var prompt = null;
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      prompt = e;
+      document.getElementById('install').className = 'btn gold';
+      document.getElementById('manual').className = 'hide';
+    });
+    document.getElementById('install').addEventListener('click', function () {
+      if (!prompt) return;
+      prompt.prompt();
+      prompt.userChoice.then(function () { prompt = null; });
+    });
+    window.addEventListener('appinstalled', function () {
+      document.getElementById('setup').innerHTML =
+        '<p>Installed. Open <b>Meals TEST</b> from your home screen.</p>';
+    });
+  }
+</script>
+</body>
+</html>
