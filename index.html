@@ -76,10 +76,31 @@
     msg.hidden = false;
   }
 
+  // Opened in its own tab from the app: hand the number to the app's tab and
+  // close. Otherwise, or if the tab can't close, load the app with ?scan=.
+  function stopCamera() { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); }
   function goBack(code, format) {
-    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    stopCamera();
+    var sent = false;
+    try {
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage({ type: 'barcode-scan', code: code, format: format || '' }, '*');
+        sent = true;
+      }
+    } catch (e) {}
+    if (sent) {
+      window.close();
+      setTimeout(function () {
+        statusEl.textContent = 'Got it. Switch back to the app tab.';
+        showMessage('Got it: ' + code, '<p>Switch back to the Family Meals tab. The item is waiting there.</p>');
+      }, 400);
+      return;
+    }
     location.replace(ret + '?scan=' + encodeURIComponent(code) + '&fmt=' + encodeURIComponent(format || ''));
   }
+  back.addEventListener('click', function (ev) {
+    if (window.opener) { ev.preventDefault(); stopCamera(); window.close(); }
+  });
 
   if (!okReturn) {
     showMessage('Open this from the app', '<p>This scanner works from the Family Meals app. ' +
